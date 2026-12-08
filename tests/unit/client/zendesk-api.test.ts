@@ -24,6 +24,35 @@ const SUB = 'testsubdomain';
 const TOKEN = 'test-bearer-token';
 
 describe('zendeskGet', () => {
+  it('preserves ordered list parameters and replaces existing parameters of the same name', async () => {
+    mswServer.use(
+      http.get('https://testsubdomain.zendesk.com/api/v2/audit_logs', ({ request }) =>
+        HttpResponse.json({ params: [...new URL(request.url).searchParams] }),
+      ),
+    );
+    const result = await zendeskGet(SUB, TOKEN, '/audit_logs?sort=old&filter[created_at][]=stale', {
+      'filter[created_at][]': ['2026-01-01T00:00:00Z', '2026-02-01T00:00:00Z'],
+      sort: 'created_at',
+    });
+    expect(result).toMatchInlineSnapshot(`
+      {
+        "params": [
+          [
+            "sort",
+            "created_at",
+          ],
+          [
+            "filter[created_at][]",
+            "2026-01-01T00:00:00Z",
+          ],
+          [
+            "filter[created_at][]",
+            "2026-02-01T00:00:00Z",
+          ],
+        ],
+      }
+    `);
+  });
   it('fetches data with Bearer auth', async () => {
     const result = await zendeskGet<{ user: { id: number } }>(SUB, TOKEN, '/users/me');
     expect(result.user.id).toBe(9999);

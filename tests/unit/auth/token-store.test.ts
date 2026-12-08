@@ -84,6 +84,91 @@ describe('createTokenStore', () => {
     resolveTokenPathMock.mockClear();
   });
 
+  describe('impersonate opt-in', () => {
+    const config = { ...CONFIG, impersonate: true };
+    it.each([undefined, 'read write', 'impersonate:read', 123])(
+      'ignores stored scope %s and requests impersonate',
+      async (scope) => {
+        loadTokenMock.mockReturnValue({
+          accessToken: 'unusable',
+          refreshToken: 'old-refresh',
+          scope,
+        });
+        const deferred = deferredStarted();
+        startBrowserAuthMock.mockResolvedValue(deferred.started);
+        const store = createTokenStore(config);
+        try {
+          await expect(store.getToken()).rejects.toMatchObject({ name: 'AuthRequiredError' });
+          expect(resolveTokenPathMock).toHaveBeenCalledWith(CONFIG.subdomain, {
+            readOnly: false,
+            impersonate: true,
+          });
+          expect(refreshAccessTokenMock).not.toHaveBeenCalled();
+          expect(startBrowserAuthMock).toHaveBeenCalledWith(
+            expect.objectContaining({ scope: `${RW_SCOPE} impersonate` }),
+          );
+          deferred.resolveToken({ access_token: 'granted', scope: `${RW_SCOPE} impersonate` });
+          await flush();
+          await expect(store.getToken()).resolves.toBe('granted');
+        } finally {
+          store.dispose();
+        }
+      },
+    );
+
+    it('does not serve a minted token missing impersonate', async () => {
+      const deferred = deferredStarted();
+      startBrowserAuthMock.mockResolvedValue(deferred.started);
+      const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+      const store = createTokenStore(config, logger as never);
+      try {
+        await expect(store.getToken()).rejects.toMatchObject({ name: 'AuthRequiredError' });
+        deferred.resolveToken({ access_token: 'wrong-scope', scope: RW_SCOPE });
+        await flush();
+        expect(logger.error).toHaveBeenCalledWith('oauth_impersonate_scope_missing', {
+          scope: RW_SCOPE,
+        });
+        expect(saveTokenMock).not.toHaveBeenCalled();
+        await expect(store.getToken()).rejects.toMatchObject({ name: 'AuthRequiredError' });
+      } finally {
+        store.dispose();
+      }
+    });
+
+    it('does not serve a refreshed token missing impersonate', async () => {
+      loadTokenMock.mockReturnValue({
+        accessToken: 'old',
+        refreshToken: 'refresh',
+        expiresAt: 0,
+        scope: `${RW_SCOPE} impersonate`,
+      });
+      refreshAccessTokenMock.mockResolvedValue({ access_token: 'wrong-scope', scope: RW_SCOPE });
+      startBrowserAuthMock.mockResolvedValue(deferredStarted().started);
+      const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+      const store = createTokenStore(config, logger as never);
+      try {
+        await expect(store.getToken()).rejects.toMatchObject({ name: 'AuthRequiredError' });
+        expect(logger.warn).toHaveBeenCalledWith('oauth_token_refresh_failed', {
+          error: 'Refreshed token does not grant impersonate.',
+        });
+        expect(saveTokenMock).not.toHaveBeenCalled();
+      } finally {
+        store.dispose();
+      }
+    });
+
+    it('does not serve a token installed without a recorded scope', async () => {
+      startBrowserAuthMock.mockResolvedValue(deferredStarted().started);
+      const store = createTokenStore(config);
+      try {
+        store.setToken('unscoped');
+        await expect(store.getToken()).rejects.toMatchObject({ name: 'AuthRequiredError' });
+      } finally {
+        store.dispose();
+      }
+    });
+  });
+
   it('returns a token set via setToken without triggering the browser flow', async () => {
     const store = createTokenStore(CONFIG);
     store.setToken('preset-token');
@@ -651,7 +736,10 @@ describe('createTokenStore', () => {
       expect(startBrowserAuthMock).toHaveBeenCalledWith(
         expect.objectContaining({ scope: RW_SCOPE }),
       );
-      expect(resolveTokenPathMock).toHaveBeenCalledWith(CONFIG.subdomain, { readOnly: false });
+      expect(resolveTokenPathMock).toHaveBeenCalledWith(CONFIG.subdomain, {
+        readOnly: false,
+        impersonate: false,
+      });
     });
 
     it('signs in with read scopes only, kept in its own token file', async () => {
@@ -662,7 +750,10 @@ describe('createTokenStore', () => {
       expect(startBrowserAuthMock).toHaveBeenCalledWith(
         expect.objectContaining({ scope: RO_SCOPE }),
       );
-      expect(resolveTokenPathMock).toHaveBeenCalledWith(CONFIG.subdomain, { readOnly: true });
+      expect(resolveTokenPathMock).toHaveBeenCalledWith(CONFIG.subdomain, {
+        readOnly: true,
+        impersonate: false,
+      });
     });
 
     it('persists the scope Zendesk granted alongside the token', async () => {

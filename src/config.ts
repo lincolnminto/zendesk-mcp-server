@@ -1,6 +1,7 @@
 import { isAbsolute } from 'node:path';
 import { type ParseArgsConfig, parseArgs } from 'node:util';
 import * as z from 'zod/v4';
+import { ADMIN_TOOL_NAMES } from './admin-tool-names';
 
 export const ToolMode = z.enum(['single', 'namespace', 'all']);
 export type ToolMode = z.infer<typeof ToolMode>;
@@ -34,6 +35,7 @@ export const ConfigSchema = z.object({
   logLevel: LogLevel,
   mode: ToolMode,
   readOnly: z.boolean(),
+  impersonate: z.boolean().default(false),
   namespaces: z.array(Namespace).optional(),
   tools: z.array(z.string()).optional(),
   /**
@@ -154,6 +156,7 @@ interface CliResult {
   subdomain?: string | undefined;
   mode?: string;
   readOnly?: boolean;
+  impersonate?: boolean;
   namespaces?: string[];
   tools?: string[];
   topology?: boolean;
@@ -235,6 +238,7 @@ const CLI_OPTIONS = {
   'callback-port': { type: 'string' },
   'export-dir': { type: 'string' },
   'read-only': { type: 'boolean' },
+  impersonate: { type: 'boolean' },
   'no-topology': { type: 'boolean' },
   'no-promoted-articles': { type: 'boolean' },
   dev: { type: 'boolean' },
@@ -269,6 +273,7 @@ const FIELD_BY_FLAG = new Map<string, keyof CliResult>([
 // FIELD_BY_FLAG: `--no-topology` being present means `topology: false`.
 const STANDALONE_EFFECTS = new Map<string, Partial<CliResult>>([
   ['read-only', { readOnly: true }],
+  ['impersonate', { impersonate: true }],
   ['no-topology', { topology: false }],
   ['no-promoted-articles', { promotedArticles: false }],
   ['dev', { dev: true }],
@@ -368,8 +373,7 @@ const resolveTransportSettings = (cli: CliResult): TransportSettings => {
 // What, if anything, in the invocation asks for the account export by name.
 const exportAskedFor = (cli: CliResult): string | undefined => {
   if (cli.namespaces?.includes('admin')) return 'The admin namespace';
-  if (cli.tools?.includes('export_account_config')) return 'export_account_config';
-  return undefined;
+  return cli.tools?.find((name) => ADMIN_TOOL_NAMES.includes(name));
 };
 
 // The export writes files where the server runs: over HTTP that is the server
@@ -392,6 +396,20 @@ const resolveExportDir = (cli: CliResult, transport: string): string | undefined
     );
   }
   return exportDir;
+};
+
+const resolveImpersonate = (cli: CliResult, transport: string, apiTokenAuth: boolean): boolean => {
+  const impersonate = cli.impersonate ?? process.env['ZENDESK_IMPERSONATE'] === 'true';
+  if (impersonate && cli.readOnly) {
+    throw new Error('--impersonate cannot be used with --read-only.');
+  }
+  if (impersonate && transport === 'http') {
+    throw new Error('--impersonate is stdio only; it cannot be used with --transport http.');
+  }
+  if (impersonate && apiTokenAuth) {
+    throw new Error('--impersonate requires OAuth; unset ZENDESK_EMAIL and ZENDESK_API_TOKEN.');
+  }
+  return impersonate;
 };
 
 export const loadConfig = (argv: string[] = process.argv.slice(2)): Config => {
@@ -432,6 +450,11 @@ export const loadConfig = (argv: string[] = process.argv.slice(2)): Config => {
     );
   }
 
+  const impersonate = resolveImpersonate(
+    cli,
+    transportSettings.transport,
+    Boolean(zendeskEmail && zendeskApiToken),
+  );
   const exportDir = resolveExportDir(cli, transportSettings.transport);
 
   return ConfigSchema.parse({
@@ -442,6 +465,7 @@ export const loadConfig = (argv: string[] = process.argv.slice(2)): Config => {
     logLevel: cli.logLevel ?? requireNonEmptyEnv('LOG_LEVEL') ?? 'info',
     mode,
     readOnly: cli.readOnly ?? false,
+    impersonate,
     namespaces: cli.namespaces,
     tools: cli.tools,
     topology: cli.topology ?? true,
@@ -452,4 +476,20 @@ export const loadConfig = (argv: string[] = process.argv.slice(2)): Config => {
     exportDir,
     ...transportSettings,
   });
+};
+
+/**
+ * The server's configuration. `login` and the export CLIs read `loadConfig`
+ * directly: `login --impersonate` signs in without an export directory, but a
+ * server started with the grant and no export directory would hold it for no
+ * tool (`update_ticket_as_end_user` is an admin tool).
+ */
+export const loadServerConfig = (argv?: string[]): Config => {
+  const config = loadConfig(argv);
+  if (config.impersonate && !config.exportDir) {
+    throw new Error(
+      '--impersonate needs an export directory: set --export-dir (or ZENDESK_EXPORT_DIR) to an absolute local path.',
+    );
+  }
+  return config;
 };

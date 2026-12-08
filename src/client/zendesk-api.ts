@@ -53,10 +53,13 @@ export class ZendeskApiError extends Error {
   }
 }
 
+export type QueryParams = Record<string, string | readonly string[]>;
+
 export interface ZendeskRequestOptions {
   method?: HttpMethod;
   body?: unknown;
-  params?: Record<string, string>;
+  params?: QueryParams;
+  headers?: Record<string, string>;
 }
 
 // token is either a per-user OAuth 2.1 PKCE access token or a "Basic ..."
@@ -65,11 +68,14 @@ export interface ZendeskRequestOptions {
 const buildAuthHeader = (token: string): string =>
   token.startsWith('Basic ') ? token : `Bearer ${token}`;
 
-const buildUrl = (base: string, path: string, params?: Record<string, string>): string => {
+const buildUrl = (base: string, path: string, params?: QueryParams): string => {
   const url = new URL(`${base}${path}`);
   if (params) {
     for (const [key, value] of Object.entries(params)) {
-      url.searchParams.set(key, value);
+      if (Array.isArray(value)) {
+        url.searchParams.delete(key);
+        for (const item of value) url.searchParams.append(key, item);
+      } else url.searchParams.set(key, String(value));
     }
   }
   return url.toString();
@@ -100,6 +106,7 @@ const executeRequest = async <T>(
   const { method = 'GET', body } = options;
 
   const headers: Record<string, string> = {
+    ...options.headers,
     Authorization: buildAuthHeader(token),
     Accept: 'application/json',
   };
@@ -131,7 +138,7 @@ export const zendeskGet = <T>(
   subdomain: string,
   token: string,
   path: string,
-  params?: Record<string, string>,
+  params?: QueryParams,
 ): Promise<T> => {
   const url = buildUrl(getBaseUrl(subdomain), path, params);
   return executeRequest<T>(url, token);
@@ -152,9 +159,15 @@ export const zendeskPut = <T>(
   token: string,
   path: string,
   body: unknown,
+  headers?: Record<string, string>,
 ): Promise<T> => {
   const url = buildUrl(getBaseUrl(subdomain), path);
-  return executeRequest<T>(url, token, { method: 'PUT', body });
+  return executeRequest<T>(url, token, { method: 'PUT', body, ...(headers ? { headers } : {}) });
+};
+
+export const zendeskDelete = <T>(subdomain: string, token: string, path: string): Promise<T> => {
+  const url = buildUrl(getBaseUrl(subdomain), path);
+  return executeRequest<T>(url, token, { method: 'DELETE' });
 };
 
 export const helpCenterGet = <T>(

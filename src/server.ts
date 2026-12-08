@@ -442,6 +442,7 @@ export const createMcpServer = (
     getToken,
     localFileAccess: config.transport === 'stdio',
     exportDir: config.exportDir,
+    impersonate: config.impersonate,
   });
   registerToolset(server, { config, getToken, onUnauthorized, logger }, tools);
   return server;

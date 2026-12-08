@@ -58,4 +58,44 @@ describe('createStrictParamsParser', () => {
       issues: [expect.objectContaining({ path: ['page_size'] })],
     });
   });
+
+  it('propagates a top-level error that is not about keys unchanged', () => {
+    expect(() => parse('not an object')).toThrow(
+      expect.objectContaining({
+        issues: [expect.objectContaining({ code: 'invalid_type', path: [] })],
+      }),
+    );
+  });
+
+  it('keeps the path of an unknown key inside a strict sub-object', () => {
+    const parseNested = createStrictParamsParser(
+      z.object({
+        conditions: z.object({ all: z.array(z.object({ value: z.string() }).strict()) }).strict(),
+      }),
+    );
+    const error = (() => {
+      try {
+        parseNested({ conditions: { all: [{ value: 'x', values: ['x'] }] }, extra: 1 });
+        return null;
+      } catch (e) {
+        return e;
+      }
+    })();
+    // Only the top-level key is a mistyped parameter; the nested one must not be
+    // reported as a parameter against the top-level list.
+    expect((error as Error).message).toBe(
+      'Unknown parameter(s): extra. Valid parameters: conditions.',
+    );
+    expect(() => parseNested({ conditions: { all: [{ value: 'x', values: ['x'] }] } })).toThrow(
+      expect.objectContaining({
+        issues: [
+          expect.objectContaining({
+            code: 'unrecognized_keys',
+            keys: ['values'],
+            path: ['conditions', 'all', 0],
+          }),
+        ],
+      }),
+    );
+  });
 });

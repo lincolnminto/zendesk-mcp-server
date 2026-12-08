@@ -58,17 +58,20 @@ const safeName = (subdomain: string): string => subdomain.replace(/[^a-z0-9-]/gi
  * subdomains never read-modify-write a shared file — no merge, no clobber.
  * A read-only server keeps its `read`-scoped token in `<subdomain>.read.json`,
  * so a read-only and a read-write server on the same subdomain never overwrite
- * each other's token and force a sign-in on every switch.
+ * each other's token and force a sign-in on every switch. The impersonate
+ * opt-in uses a separate <subdomain>.impersonate.json file for the same reason.
  * `ZENDESK_TOKEN_FILE` overrides with an explicit path (a single file; use the
  * default layout for multi-subdomain or mixed read-only installs).
  */
 export const resolveTokenPath = (
   subdomain: string,
-  { readOnly = false }: { readOnly?: boolean } = {},
+  { readOnly = false, impersonate = false }: { readOnly?: boolean; impersonate?: boolean } = {},
 ): string => {
   const override = process.env['ZENDESK_TOKEN_FILE'];
   if (override) return override;
-  return join(configDir(), `${safeName(subdomain)}${readOnly ? '.read' : ''}.json`);
+  const ordinarySuffix = readOnly ? '.read' : '';
+  const suffix = impersonate ? '.impersonate' : ordinarySuffix;
+  return join(configDir(), `${safeName(subdomain)}${suffix}.json`);
 };
 
 // Atomic write (tmp + rename) so a crash mid-write can't leave a truncated file,

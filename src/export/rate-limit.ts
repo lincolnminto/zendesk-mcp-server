@@ -1,5 +1,5 @@
 import { isZendeskNetworkError } from '../client/retry';
-import { ZendeskApiError, zendeskGet } from '../client/zendesk-api';
+import { type QueryParams, ZendeskApiError, zendeskGet } from '../client/zendesk-api';
 
 export type Bucket = 'incremental' | 'standard';
 export interface ExportDeps {
@@ -50,11 +50,7 @@ export const createPacedGet = (
   };
   const delays = { throttle: deps.rateLimitWaitMs ?? 60_000, error: deps.errorWaitMs ?? 30_000 };
   const maximum = { throttle: 10, error: 5 };
-  const pacedGet = async <T>(
-    bucket: Bucket,
-    path: string,
-    params?: Record<string, string>,
-  ): Promise<T> => {
+  const pacedGet = async <T>(bucket: Bucket, path: string, params?: QueryParams): Promise<T> => {
     const retries = { throttle: 0, error: 0 };
     while (true) {
       const token = await getToken();

@@ -6,6 +6,7 @@ const ctx: ToolContext = {
   subdomain: 'testsubdomain',
   getToken: () => 'test-token',
   exportDir: '/exports',
+  impersonate: true,
 };
 const tools = createAllTools(ctx);
 
@@ -16,6 +17,7 @@ const LOCAL_WRITERS: ReadonlySet<string> = new Set([
   'export_account_config',
   'export_data',
   'record_goldens',
+  'export_audit_logs',
 ]);
 
 describe('tool annotation invariants', () => {

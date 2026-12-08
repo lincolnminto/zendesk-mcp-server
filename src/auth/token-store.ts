@@ -1,6 +1,6 @@
 import { type Logger, silentLogger } from '../utils/logger';
 import { refreshAccessToken, startBrowserAuth } from './browser-oauth';
-import { isReadOnlyScope, requestedScope } from './oauth-scope';
+import { hasImpersonateScope, isReadOnlyScope, requestedScope } from './oauth-scope';
 import {
   clearToken as clearPersistedToken,
   loadToken,
@@ -55,19 +55,25 @@ export const createTokenStore = (
     callbackPort?: number | undefined;
     /** Sign in with read scopes only, and serve no token that can write. */
     readOnly?: boolean | undefined;
+    impersonate?: boolean | undefined;
   },
   logger: Logger = silentLogger,
 ) => {
   const readOnly = config.readOnly ?? false;
-  const tokenPath = resolveTokenPath(config.subdomain, { readOnly });
+  const impersonate = config.impersonate ?? false;
+  const tokenPath = resolveTokenPath(config.subdomain, { readOnly, impersonate });
+  const acceptsScope = (scope: unknown): boolean =>
+    (!readOnly || isReadOnlyScope(scope)) && (!impersonate || hasImpersonateScope(scope));
 
   // A read-only store serves only a token whose recorded scope proves it is
   // read-only. A disk record that cannot (written before scopes were recorded,
   // or a read-write file reached through ZENDESK_TOKEN_FILE) is ignored rather
   // than refreshed: a refresh keeps the original grant's scope (RFC 6749 s6).
+  // Impersonation likewise requires an explicit impersonate entry, including
+  // records reached through a custom token-file override.
   const loadUsableToken = (): StoredToken | undefined => {
     const loaded = loadToken(tokenPath);
-    if (loaded && readOnly && !isReadOnlyScope(loaded.scope)) {
+    if (loaded && !acceptsScope(loaded.scope)) {
       logger.warn('oauth_token_scope_rejected');
       return undefined;
     }
@@ -96,6 +102,8 @@ export const createTokenStore = (
   const persist = (t: StoredToken): void => saveToken(tokenPath, t, logger);
 
   const setToken = (accessToken: string, refreshToken?: string | undefined) => {
+    // This testing/embedding setter cannot prove an impersonate grant.
+    if (impersonate) return;
     token = { accessToken, refreshToken };
     // A token installed this way has no known expiry and unknown age, like the
     // disk-loaded one: let it be probe-refreshed once rather than inheriting a
@@ -156,6 +164,9 @@ export const createTokenStore = (
       if (readOnly && !isReadOnlyScope(scope)) {
         throw new Error(`Refreshed token scope is broader than read: ${String(scope)}`);
       }
+      if (impersonate && !hasImpersonateScope(scope)) {
+        throw new Error('Refreshed token does not grant impersonate.');
+      }
       // Zendesk rotates the refresh token on every use — persist the new one (or
       // keep the current one if the response omitted it).
       token = {
@@ -215,7 +226,7 @@ export const createTokenStore = (
         subdomain: config.subdomain,
         oauthClientId: config.oauthClientId,
         callbackPort: config.callbackPort,
-        scope: requestedScope(readOnly),
+        scope: requestedScope(readOnly, impersonate),
       },
       logger,
     )
@@ -225,12 +236,14 @@ export const createTokenStore = (
           .then((result) => {
             // A token response that omits the scope was granted the one requested
             // (RFC 6749 s5.1).
-            const scope = result.scope ?? requestedScope(readOnly);
-            // Zendesk never widens a requested scope, so this only trips on a
-            // misbehaving authorization server; refusing the token keeps the
-            // read-only guarantee unconditional instead of trusting that.
-            if (readOnly && !isReadOnlyScope(scope)) {
-              logger.error('oauth_scope_too_broad', { scope });
+            const scope = result.scope ?? requestedScope(readOnly, impersonate);
+            // Check both guarantees on every new grant: read-only must never
+            // widen, and impersonation must actually have been granted.
+            if (!acceptsScope(scope)) {
+              logger.error(
+                impersonate ? 'oauth_impersonate_scope_missing' : 'oauth_scope_too_broad',
+                { scope },
+              );
               return;
             }
             token = {
