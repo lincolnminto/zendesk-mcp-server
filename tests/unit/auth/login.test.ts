@@ -326,6 +326,14 @@ describe('impersonate login', () => {
     });
   });
 
+  it('does not warn when the impersonate grant came back', async () => {
+    granting({ access_token: 'impersonation-token', scope: `${RW_SCOPE} impersonate` });
+    const print = vi.fn();
+    expect(await runLoginCli(['acme', '--impersonate'], print)).toBe(0);
+    expect(print).toHaveBeenCalledWith(`Granted scope: ${RW_SCOPE} impersonate`);
+    expect(print).not.toHaveBeenCalledWith(expect.stringContaining('did not grant impersonate'));
+  });
+
   it('prints granted scope and warns when impersonate was not granted', async () => {
     granting({ access_token: 'limited-token', scope: RW_SCOPE });
     const print = vi.fn();
