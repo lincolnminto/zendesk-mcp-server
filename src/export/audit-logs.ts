@@ -1,6 +1,6 @@
 import { createReadStream } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import * as z from 'zod/v4';
 import { isZendeskNetworkError } from '../client/retry';
@@ -14,6 +14,7 @@ const inputSchema = z
   .object({
     source_type: z
       .string()
+      .trim()
       .min(1)
       .optional()
       .describe('Audit source type, e.g. user, rule or user_suspension. Omit for all types.'),
@@ -169,7 +170,10 @@ const fetchPages = async (
   }
 };
 
+// The client deadline: a ZendeskNetworkError caused by a TimeoutError while
+// fetching, or the bare TimeoutError when it expires while the body is read.
 const isDeadlineFailure = (error: unknown): boolean => {
+  if (error instanceof Error && error.name === 'TimeoutError') return true;
   if (!isZendeskNetworkError(error)) return false;
   const seen = new Set<unknown>();
   let cause: unknown = error.cause;
@@ -187,6 +191,7 @@ const canSplit = (error: unknown, window: Window): boolean =>
   Date.parse(window.end) - Date.parse(window.start) > DAY_MS &&
   (error instanceof ZendeskApiError
     ? error.status >= 500 ||
+      error.status === 408 ||
       (error.status >= 400 &&
         error.status < 500 &&
         ![401, 403, 404, 429].includes(error.status) &&
@@ -319,8 +324,10 @@ export const createAuditLogsTool = (ctx: ToolContext, exportDir: string): ToolDe
     };
     const windows = calendarWindows(filters.created_after, filters.created_before);
     if (sort_order === 'desc') windows.reverse();
-    await safeDirectory(exportDir, true);
-    const folder = join(exportDir, snapshotDirName(`${ctx.subdomain}-auditlogs`, at));
+    // Resolved first: a trailing slash would make lstat follow a symlinked last component.
+    const root = resolve(exportDir);
+    await safeDirectory(root, true);
+    const folder = join(root, snapshotDirName(`${ctx.subdomain}-auditlogs`, at));
     await mkdir(folder, { mode: 0o700 });
     const state: ExportState = {
       folder,

@@ -37,6 +37,8 @@ describe('export_audit_logs', () => {
   it.each([
     { source_id: 1 },
     { source_type: '' },
+    { source_type: '   ' },
+    { source_type: ' ', source_id: 1 },
     { created_before: '2026-01-02T00:00:00Z' },
     { created_after: '2026-01-02T00:00:00Z', created_before: '2026-01-01T00:00:00Z' },
     { created_after: '2026-01-02T00:00:00Z', created_before: '2026-01-02T00:00:00Z' },
@@ -109,6 +111,53 @@ describe('export_audit_logs', () => {
       }
     },
   );
+
+  // Long windows fail; the halves (two days each) answer.
+  const failLongWindows = (failure: () => Response) =>
+    mswServer.use(
+      http.get(API, ({ request }) => {
+        const [start, end] = new URL(request.url).searchParams.getAll('filter[created_at][]');
+        if (Number(new Date(String(end))) - Number(new Date(String(start))) > 3 * 86_400_000)
+          return failure();
+        return HttpResponse.json({
+          audit_logs: [],
+          meta: { has_more: false },
+          links: { next: null },
+        });
+      }),
+    );
+
+  it('splits on HTTP 408 even when its body does not say timeout', async () => {
+    failLongWindows(() => new HttpResponse(null, { status: 408 }));
+    await run({ created_after: '2026-01-01T00:00:00Z', created_before: '2026-01-05T00:00:00Z' });
+    expect((await manifest()).windows).toHaveLength(2);
+  });
+
+  it('splits when the client deadline expires while the body is read', async () => {
+    failLongWindows(
+      () =>
+        new HttpResponse(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode('{"audit_logs":['));
+              controller.error(new DOMException('deadline reached', 'TimeoutError'));
+            },
+          }),
+          { headers: { 'Content-Type': 'application/json' } },
+        ),
+    );
+    await run({ created_after: '2026-01-01T00:00:00Z', created_before: '2026-01-05T00:00:00Z' });
+    expect((await manifest()).windows).toHaveLength(2);
+  });
+
+  it('refuses a symlinked export directory given with a trailing slash', async () => {
+    const destination = root;
+    const parent = await mkdtemp(join(tmpdir(), 'audit-link-'));
+    await symlink(destination, join(parent, 'export'));
+    root = `${join(parent, 'export')}/`;
+    await expect(run()).rejects.toThrow('real local directories');
+    expect(await readdir(destination)).toEqual([]);
+  });
 
   it('refuses a symlinked export directory without writing through it', async () => {
     const destination = root;
