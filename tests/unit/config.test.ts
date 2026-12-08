@@ -87,6 +87,14 @@ describe('loadConfig', () => {
     );
   });
 
+  it.each(['ZENDESK_EMAIL', 'ZENDESK_API_TOKEN'])(
+    'allows impersonation with only %s set (OAuth stays in use)',
+    (name) => {
+      process.env[name] = 'synthetic-value';
+      expect(loadConfig(['mycompany', '--impersonate']).impersonate).toBe(true);
+    },
+  );
+
   it('parses --read-only flag', () => {
     const config = loadConfig(['mycompany', '--read-only']);
     expect(config.readOnly).toBe(true);

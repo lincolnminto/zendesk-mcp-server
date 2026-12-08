@@ -331,6 +331,8 @@ describe('impersonate login', () => {
     const print = vi.fn();
     expect(await runLoginCli(['acme', '--impersonate'], print)).toBe(0);
     expect(print).toHaveBeenCalledWith(`Granted scope: ${RW_SCOPE}`);
-    expect(print).toHaveBeenCalledWith(expect.stringContaining('did not grant impersonate'));
+    expect(print).toHaveBeenCalledWith(
+      'Zendesk did not grant impersonate: end-user updates will be refused; sign in again with an admin OAuth grant.',
+    );
   });
 });

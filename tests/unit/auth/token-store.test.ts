@@ -119,11 +119,15 @@ describe('createTokenStore', () => {
     it('does not serve a minted token missing impersonate', async () => {
       const deferred = deferredStarted();
       startBrowserAuthMock.mockResolvedValue(deferred.started);
-      const store = createTokenStore(config);
+      const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+      const store = createTokenStore(config, logger as never);
       try {
         await expect(store.getToken()).rejects.toMatchObject({ name: 'AuthRequiredError' });
         deferred.resolveToken({ access_token: 'wrong-scope', scope: RW_SCOPE });
         await flush();
+        expect(logger.error).toHaveBeenCalledWith('oauth_impersonate_scope_missing', {
+          scope: RW_SCOPE,
+        });
         expect(saveTokenMock).not.toHaveBeenCalled();
         await expect(store.getToken()).rejects.toMatchObject({ name: 'AuthRequiredError' });
       } finally {
@@ -140,9 +144,13 @@ describe('createTokenStore', () => {
       });
       refreshAccessTokenMock.mockResolvedValue({ access_token: 'wrong-scope', scope: RW_SCOPE });
       startBrowserAuthMock.mockResolvedValue(deferredStarted().started);
-      const store = createTokenStore(config);
+      const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+      const store = createTokenStore(config, logger as never);
       try {
         await expect(store.getToken()).rejects.toMatchObject({ name: 'AuthRequiredError' });
+        expect(logger.warn).toHaveBeenCalledWith('oauth_token_refresh_failed', {
+          error: 'Refreshed token does not grant impersonate.',
+        });
         expect(saveTokenMock).not.toHaveBeenCalled();
       } finally {
         store.dispose();

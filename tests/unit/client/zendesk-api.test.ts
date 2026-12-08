@@ -24,13 +24,13 @@ const SUB = 'testsubdomain';
 const TOKEN = 'test-bearer-token';
 
 describe('zendeskGet', () => {
-  it('preserves ordered list parameters and replaces existing scalar parameters', async () => {
+  it('preserves ordered list parameters and replaces existing parameters of the same name', async () => {
     mswServer.use(
       http.get('https://testsubdomain.zendesk.com/api/v2/audit_logs', ({ request }) =>
         HttpResponse.json({ params: [...new URL(request.url).searchParams] }),
       ),
     );
-    const result = await zendeskGet(SUB, TOKEN, '/audit_logs?sort=old', {
+    const result = await zendeskGet(SUB, TOKEN, '/audit_logs?sort=old&filter[created_at][]=stale', {
       'filter[created_at][]': ['2026-01-01T00:00:00Z', '2026-02-01T00:00:00Z'],
       sort: 'created_at',
     });
