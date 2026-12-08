@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ADMIN_TOOL_NAMES } from '../../../src/admin-tool-names';
 import {
   CONFIG_RESOURCES,
   extractItems,
@@ -54,6 +55,14 @@ afterEach(async () => {
 });
 
 describe('admin tools', () => {
+  it('keeps the config gate aligned with every registered admin tool', () => {
+    expect([...ADMIN_TOOL_NAMES].sort()).toEqual(
+      createAdminTools({ ...exportCtx(), impersonate: true })
+        .map((tool) => tool.name)
+        .sort((a, b) => a.localeCompare(b)),
+    );
+  });
+
   it('registers the export: Zendesk-read-only, but honest that it writes local files', () => {
     const tools = createAdminTools(exportCtx());
     expect(tools).toHaveLength(9);

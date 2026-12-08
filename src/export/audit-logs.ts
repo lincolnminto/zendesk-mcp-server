@@ -3,16 +3,18 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import * as z from 'zod/v4';
+import { isZendeskNetworkError } from '../client/retry';
 import { type QueryParams, ZendeskApiError, zendeskGet } from '../client/zendesk-api';
 import { getBaseUrl } from '../constants';
 import type { ToolContext, ToolDefinition } from '../tools/definitions';
 import { snapshotDirName } from './account-config';
-import { appendPage, snapshotFile, writeManifest } from './ndjson';
+import { appendPage, safeDirectory, snapshotFile, writeManifest } from './ndjson';
 
 const inputSchema = z
   .object({
     source_type: z
       .string()
+      .min(1)
       .optional()
       .describe('Audit source type, e.g. user, rule or user_suspension. Omit for all types.'),
     source_id: z
@@ -150,7 +152,12 @@ const fetchPages = async (
   };
   const cursors = new Set<string>();
   while (next) {
-    const cursor = JSON.stringify(next);
+    const cursor = JSON.stringify({
+      path: next.path,
+      params: Object.entries(next.params)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, value]) => [key, typeof value === 'string' ? [value] : value]),
+    });
     if (cursors.has(cursor)) throw new Error('Audit log pagination link repeated');
     cursors.add(cursor);
     // A fresh token per page: a long export can outlive an OAuth access token.
@@ -162,12 +169,29 @@ const fetchPages = async (
   }
 };
 
+const isDeadlineFailure = (error: unknown): boolean => {
+  if (!isZendeskNetworkError(error)) return false;
+  const seen = new Set<unknown>();
+  let cause: unknown = error.cause;
+  while (cause instanceof Error && !seen.has(cause)) {
+    if (cause.name === 'TimeoutError') return true;
+    seen.add(cause);
+    cause = cause.cause;
+  }
+  return false;
+};
+
 const canSplit = (error: unknown, window: Window): boolean =>
-  error instanceof ZendeskApiError &&
-  ((error.status >= 500 && error.status < 600) || TIMEOUT.test(error.body)) &&
   window.start !== null &&
   window.end !== null &&
-  Date.parse(window.end) - Date.parse(window.start) > DAY_MS;
+  Date.parse(window.end) - Date.parse(window.start) > DAY_MS &&
+  (error instanceof ZendeskApiError
+    ? error.status >= 500 ||
+      (error.status >= 400 &&
+        error.status < 500 &&
+        ![401, 403, 404, 429].includes(error.status) &&
+        TIMEOUT.test(error.body))
+    : isDeadlineFailure(error));
 
 const splitTask = async (
   state: ExportState,
@@ -295,9 +319,9 @@ export const createAuditLogsTool = (ctx: ToolContext, exportDir: string): ToolDe
     };
     const windows = calendarWindows(filters.created_after, filters.created_before);
     if (sort_order === 'desc') windows.reverse();
-    await mkdir(exportDir, { recursive: true });
+    await safeDirectory(exportDir, true);
     const folder = join(exportDir, snapshotDirName(`${ctx.subdomain}-auditlogs`, at));
-    await mkdir(folder);
+    await mkdir(folder, { mode: 0o700 });
     const state: ExportState = {
       folder,
       windows,

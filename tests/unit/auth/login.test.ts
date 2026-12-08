@@ -334,13 +334,24 @@ describe('impersonate login', () => {
     expect(print).not.toHaveBeenCalledWith(expect.stringContaining('did not grant impersonate'));
   });
 
-  it('prints granted scope and warns when impersonate was not granted', async () => {
-    granting({ access_token: 'limited-token', scope: RW_SCOPE });
-    const print = vi.fn();
-    expect(await runLoginCli(['acme', '--impersonate'], print)).toBe(0);
-    expect(print).toHaveBeenCalledWith(`Granted scope: ${RW_SCOPE}`);
-    expect(print).toHaveBeenCalledWith(
-      'Zendesk did not grant impersonate: end-user updates will be refused; sign in again with an admin OAuth grant.',
-    );
-  });
+  it.each([false, true])(
+    'refuses a missing impersonate grant, preserving any previous file (%s)',
+    async (existing) => {
+      if (existing) {
+        mkdirSync(tokenDir(), { recursive: true });
+        await writeFile(join(tokenDir(), 'acme.impersonate.json'), '{"accessToken":"original"}');
+      }
+      granting({ access_token: 'limited-token', scope: RW_SCOPE });
+      const print = vi.fn();
+      await expect(runLoginCli(['acme', '--impersonate'], print)).rejects.toThrow(
+        `Zendesk did not grant impersonate (${RW_SCOPE}); nothing was saved.`,
+      );
+      expect(print).not.toHaveBeenCalled();
+      if (existing)
+        expect(await readFile(join(tokenDir(), 'acme.impersonate.json'), 'utf8')).toBe(
+          '{"accessToken":"original"}',
+        );
+      else await expect(readRecord('acme.impersonate.json')).rejects.toThrow('ENOENT');
+    },
+  );
 });

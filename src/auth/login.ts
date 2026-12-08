@@ -4,6 +4,7 @@ import { createLogger, type Logger, silentLogger } from '../utils/logger';
 import { startBrowserAuth } from './browser-oauth';
 import {
   grantsScope,
+  hasImpersonateScope,
   isReadOnlyScope,
   requestedScope,
   SIDE_CONVERSATIONS_READ,
@@ -89,6 +90,9 @@ export const login = async (
   if (config.readOnly && !isReadOnlyScope(granted)) {
     throw new Error(`Zendesk granted a scope broader than read (${granted}); nothing was saved.`);
   }
+  if (config.impersonate && !hasImpersonateScope(granted)) {
+    throw new Error(`Zendesk did not grant impersonate (${granted}); nothing was saved.`);
+  }
   const tokenPath = resolveTokenPath(config.subdomain, {
     readOnly: config.readOnly,
     impersonate: config.impersonate ?? false,
@@ -119,11 +123,6 @@ export const runLoginCli = async (
   const { tokenPath, scope } = await login(config, createLogger(config.logLevel));
   print(`Signed in to ${config.subdomain}. Token saved to ${tokenPath}`);
   print(`Granted scope: ${scope}`);
-  if (config.impersonate && !grantsScope(scope, 'impersonate')) {
-    print(
-      'Zendesk did not grant impersonate: end-user updates will be refused; sign in again with an admin OAuth grant.',
-    );
-  }
   if (!grantsScope(scope, SIDE_CONVERSATIONS_READ)) {
     print(
       `Zendesk did not grant ${SIDE_CONVERSATIONS_READ}: side conversation requests will be refused (HTTP 403).`,

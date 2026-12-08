@@ -222,7 +222,9 @@ Set to exactly `true` (or pass `--impersonate`) to request the OAuth
 `impersonate` scope and register `update_ticket_as_end_user` within the opt-in
 admin namespace. stdio OAuth only: startup refuses this setting with
 `--read-only`, `--transport http`, or API-token auth (both `ZENDESK_EMAIL` and
-`ZENDESK_API_TOKEN` set).
+`ZENDESK_API_TOKEN` set). Server startup also requires `--export-dir` (or
+`ZENDESK_EXPORT_DIR`), since the grant is used only by admin tools. The separate
+`login <subdomain> --impersonate` command does not require an export directory.
 
 The grant is saved as `<subdomain>.impersonate.json` alongside the regular
 `<subdomain>.json` and `<subdomain>.read.json` token files. The regular
@@ -236,7 +238,9 @@ whose granted scope lacks `impersonate` and requires a new sign-in.
 Absolute local directory where `export_account_config` writes its snapshots,
 one new `<subdomain>-<timestamp>` folder per export; the same as
 `--export-dir`, which wins over it. Setting it is what registers the `admin`
-namespace: the directory is the operator's choice, never the model's, so a
+namespace. Explicitly selecting `--namespace admin` or any admin tool with
+`--tool` requires this directory and is refused over HTTP, including tools
+that do not write files. The directory is the operator's choice, never the model's, so a
 prompt cannot steer where files land. stdio only (refused at boot over HTTP,
 where the files would land on the server host); a relative path or a network
 share (`\\host\share`, `//host/share`) is refused at boot too.
@@ -439,7 +443,8 @@ stored token in the file that mode uses (`<subdomain>.json`, `<subdomain>.read.j
 [`ZENDESK_OAUTH_CLIENT_ID`](#zendesk_oauth_client_id) and callback port as the
 server, and also takes `--callback-port` and `--log-level`. It prints the token
 file path and the scope Zendesk granted, never the token, and warns when the
-grant lacks `side_conversations:read` (or `impersonate` when requested).
+grant lacks `side_conversations:read`. An impersonate login refuses a grant
+without `impersonate` and saves nothing, preserving any previous token.
 A read-only login refuses a grant that can write and saves nothing. Restart running servers on that subdomain to use the new
 grant right away.
 

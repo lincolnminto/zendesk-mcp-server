@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HttpResponse, http } from 'msw';
@@ -28,11 +28,15 @@ const manifest = async () => {
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'audit-logs-'));
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 describe('export_audit_logs', () => {
   it.each([
     { source_id: 1 },
+    { source_type: '' },
     { created_before: '2026-01-02T00:00:00Z' },
     { created_after: '2026-01-02T00:00:00Z', created_before: '2026-01-01T00:00:00Z' },
     { created_after: '2026-01-02T00:00:00Z', created_before: '2026-01-02T00:00:00Z' },
@@ -42,6 +46,97 @@ describe('export_audit_logs', () => {
     { action: 'delete' },
   ])('rejects invalid input %j', (params) => {
     expect(tool().inputSchema.safeParse(params).success).toBe(false);
+  });
+
+  it.each([401, 403, 404, 429, 400])(
+    'never splits HTTP %s unless an eligible 4xx reports timeout',
+    async (status) => {
+      let calls = 0;
+      mswServer.use(
+        http.get(API, () => {
+          calls++;
+          return HttpResponse.text(status === 400 ? 'Invalid filter' : 'Timeout', {
+            status,
+            headers: { 'Retry-After': '0' },
+          });
+        }),
+      );
+      await expect(
+        run({ created_after: '2026-01-01T00:00:00Z', created_before: '2026-01-05T00:00:00Z' }),
+      ).rejects.toThrow();
+      expect(calls).toBe(status === 429 ? 3 : 1);
+      expect((await manifest()).windows).toHaveLength(1);
+    },
+  );
+
+  it.each([true, false])(
+    'splits only client deadline network failures (timeout: %s)',
+    async (timeout) => {
+      let attempts = 0;
+      vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+        attempts++;
+        return timeout && attempts <= 3
+          ? AbortSignal.abort(
+              new Error('fetch failed', {
+                cause: new DOMException('deadline reached', 'TimeoutError'),
+              }),
+            )
+          : new AbortController().signal;
+      });
+      mswServer.use(
+        http.get(API, () =>
+          timeout
+            ? HttpResponse.json({
+                audit_logs: [],
+                meta: { has_more: false },
+                links: { next: null },
+              })
+            : HttpResponse.error(),
+        ),
+      );
+      const pending = run({
+        created_after: '2026-01-01T00:00:00Z',
+        created_before: '2026-01-05T00:00:00Z',
+      });
+      if (timeout) {
+        await pending;
+        expect((await manifest()).windows).toHaveLength(2);
+        expect(attempts).toBe(5);
+      } else {
+        await expect(pending).rejects.toMatchObject({ name: 'ZendeskNetworkError' });
+        expect(attempts).toBe(3);
+        expect((await manifest()).windows).toHaveLength(1);
+      }
+    },
+  );
+
+  it('refuses a symlinked export directory without writing through it', async () => {
+    const destination = root;
+    const parent = await mkdtemp(join(tmpdir(), 'audit-link-'));
+    root = join(parent, 'export');
+    await symlink(destination, root);
+    await expect(run()).rejects.toThrow('real local directories');
+    expect(await readdir(destination)).toEqual([]);
+  });
+
+  it('rejects a next link equal to the first request before fetching it again', async () => {
+    let calls = 0;
+    mswServer.use(
+      http.get(API, ({ request }) => {
+        calls++;
+        const url = new URL(request.url);
+        url.searchParams.sort();
+        return HttpResponse.json({
+          audit_logs: [],
+          meta: { has_more: true },
+          links: { next: url.href },
+        });
+      }),
+    );
+    await expect(
+      run({ created_after: '2026-01-01T00:00:00Z', created_before: '2026-01-05T00:00:00Z' }),
+    ).rejects.toThrow('pagination link repeated');
+    expect(calls).toBe(1);
   });
 
   it('signs in before creating a folder and never reuses a timestamped folder', async () => {
@@ -176,7 +271,10 @@ describe('export_audit_logs', () => {
           ranges.push(range);
           const [start, end] = range;
           if (Number(new Date(String(end))) - Number(new Date(String(start))) > 16 * 86_400_000)
-            return HttpResponse.text('Database TIMEOUT error', { status });
+            return HttpResponse.text(
+              status === 500 ? 'Service unavailable' : 'Database TIMEOUT error',
+              { status },
+            );
           return HttpResponse.json({
             audit_logs: [{ id: 1, created_at: '2026-01-16T12:00:00Z' }],
             meta: { has_more: false },

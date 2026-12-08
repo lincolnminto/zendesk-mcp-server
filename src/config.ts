@@ -1,6 +1,7 @@
 import { isAbsolute } from 'node:path';
 import { type ParseArgsConfig, parseArgs } from 'node:util';
 import * as z from 'zod/v4';
+import { ADMIN_TOOL_NAMES } from './admin-tool-names';
 
 export const ToolMode = z.enum(['single', 'namespace', 'all']);
 export type ToolMode = z.infer<typeof ToolMode>;
@@ -372,8 +373,7 @@ const resolveTransportSettings = (cli: CliResult): TransportSettings => {
 // What, if anything, in the invocation asks for the account export by name.
 const exportAskedFor = (cli: CliResult): string | undefined => {
   if (cli.namespaces?.includes('admin')) return 'The admin namespace';
-  if (cli.tools?.includes('export_account_config')) return 'export_account_config';
-  return undefined;
+  return cli.tools?.find((name) => ADMIN_TOOL_NAMES.includes(name));
 };
 
 // The export writes files where the server runs: over HTTP that is the server
@@ -399,7 +399,7 @@ const resolveExportDir = (cli: CliResult, transport: string): string | undefined
 };
 
 const resolveImpersonate = (cli: CliResult, transport: string, apiTokenAuth: boolean): boolean => {
-  const impersonate = cli.impersonate ?? requireNonEmptyEnv('ZENDESK_IMPERSONATE') === 'true';
+  const impersonate = cli.impersonate ?? process.env['ZENDESK_IMPERSONATE'] === 'true';
   if (impersonate && cli.readOnly) {
     throw new Error('--impersonate cannot be used with --read-only.');
   }
@@ -476,4 +476,20 @@ export const loadConfig = (argv: string[] = process.argv.slice(2)): Config => {
     exportDir,
     ...transportSettings,
   });
+};
+
+/**
+ * The server's configuration. `login` and the export CLIs read `loadConfig`
+ * directly: `login --impersonate` signs in without an export directory, but a
+ * server started with the grant and no export directory would hold it for no
+ * tool (`update_ticket_as_end_user` is an admin tool).
+ */
+export const loadServerConfig = (argv?: string[]): Config => {
+  const config = loadConfig(argv);
+  if (config.impersonate && !config.exportDir) {
+    throw new Error(
+      '--impersonate needs an export directory: set --export-dir (or ZENDESK_EXPORT_DIR) to an absolute local path.',
+    );
+  }
+  return config;
 };

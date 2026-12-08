@@ -24,11 +24,13 @@ const requireSandbox = async (ctx: ToolContext, token: string): Promise<void> =>
 };
 
 const value = z.union([z.string(), z.number(), z.boolean(), z.array(z.string()), z.null()]);
-const condition = z.object({
-  field: z.string().describe('Zendesk trigger condition field, e.g. status.'),
-  operator: z.string().describe('Zendesk condition operator, e.g. is.'),
-  value: value.optional().describe('Condition value; omit for operators that take no value.'),
-});
+const condition = z
+  .object({
+    field: z.string().describe('Zendesk trigger condition field, e.g. status.'),
+    operator: z.string().describe('Zendesk condition operator, e.g. is.'),
+    value: value.optional().describe('Condition value; omit for operators that take no value.'),
+  })
+  .strict();
 const triggerFields = {
   title: z.string().describe('Trigger title shown in Admin Center.'),
   conditions: z
@@ -36,13 +38,16 @@ const triggerFields = {
       all: z.array(condition).optional().describe('Conditions that must all match.'),
       any: z.array(condition).optional().describe('Conditions of which at least one must match.'),
     })
+    .strict()
     .describe('Complete trigger conditions; updates replace the whole conditions set.'),
   actions: z
     .array(
-      z.object({
-        field: z.string().describe('Zendesk action field, e.g. priority.'),
-        value: value.describe('Value the action assigns.'),
-      }),
+      z
+        .object({
+          field: z.string().describe('Zendesk action field, e.g. priority.'),
+          value: value.describe('Value the action assigns.'),
+        })
+        .strict(),
     )
     .min(1)
     .describe('Complete action list; updates replace the whole list.'),
@@ -198,11 +203,13 @@ const setSuspension = (ctx: ToolContext): ToolDefinition => ({
   handler: async (params) => {
     const token = await ctx.getToken();
     await requireSandbox(ctx, token);
-    const { user: me } = await zendeskGet<{ user: { id: number } }>(
+    const { user: me } = await zendeskGet<{ user?: { id?: unknown } | null }>(
       ctx.subdomain,
       token,
       '/users/me',
     );
+    if (typeof me?.id !== 'number')
+      throw new Error('Refused: cannot verify the signed-in user ID.');
     if (me.id === params['user_id'])
       throw new Error('Refused: cannot change suspension of the signed-in user.');
     const { user } = await zendeskPut<{ user: { id: number; role: string; suspended: boolean } }>(
@@ -240,6 +247,8 @@ const updateAsEndUser = (ctx: ToolContext): ToolDefinition => ({
         .describe('ID of the verified end-user profile to act as.'),
       comment: z
         .string()
+        .trim()
+        .min(1)
         .optional()
         .describe('Public reply body attributed to the end user. Supply this and/or solved.'),
       solved: z

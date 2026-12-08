@@ -39,6 +39,18 @@ it.each(['all', 'namespace', 'single'] as const)(
             ?.destructiveHint,
         ).toBe(true);
       }
+      const invalid = await connection.client.callTool({
+        name,
+        arguments:
+          mode === 'all'
+            ? { ticket_id: 42, end_user_id: 2, comment: '   ', solved: true }
+            : {
+                operation: 'update_ticket_as_end_user',
+                params: { ticket_id: 42, end_user_id: 2, comment: '   ', solved: true },
+              },
+      });
+      expect(invalid.isError).toBe(true);
+      expect(checks).toBe(0);
       const params = { ticket_id: 42, end_user_id: 2, comment: 'Calibration' };
       for (let attempt = 0; attempt < 2; attempt++) {
         const response = await connection.client.callTool({

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { loadConfig, VALUE_FLAG_NAMES } from '../../src/config';
+import { loadConfig, loadServerConfig, VALUE_FLAG_NAMES } from '../../src/config';
 
 describe('loadConfig', () => {
   beforeEach(() => {
@@ -94,6 +94,78 @@ describe('loadConfig', () => {
       expect(loadConfig(['mycompany', '--impersonate']).impersonate).toBe(true);
     },
   );
+
+  it('treats an empty impersonate environment value as false', () => {
+    process.env['ZENDESK_IMPERSONATE'] = '';
+    expect(loadConfig(['mycompany']).impersonate).toBe(false);
+  });
+
+  // `login --impersonate` reads loadConfig and needs no export directory; the
+  // server refuses the grant without one, since no tool would use it.
+  it.each([
+    { argv: ['mycompany', '--impersonate'], env: undefined },
+    { argv: ['mycompany'], env: 'true' },
+  ])(
+    'refuses impersonation without an export directory at server boot ($argv)',
+    ({ argv, env }) => {
+      if (env) process.env['ZENDESK_IMPERSONATE'] = env;
+      expect(loadConfig(argv).impersonate).toBe(true);
+      expect(() => loadServerConfig(argv)).toThrow(
+        '--impersonate needs an export directory: set --export-dir (or ZENDESK_EXPORT_DIR) to an absolute local path.',
+      );
+    },
+  );
+
+  it('boots the server with impersonation and an export directory', () => {
+    const config = loadServerConfig(['mycompany', '--impersonate', '--export-dir', '/tmp/exports']);
+    expect(config.impersonate).toBe(true);
+    expect(config.exportDir).toBe('/tmp/exports');
+  });
+
+  it('boots the server without impersonation or an export directory', () => {
+    const config = loadServerConfig(['mycompany']);
+    expect(config.impersonate).toBe(false);
+    expect(config.exportDir).toBeUndefined();
+  });
+
+  it.each([
+    { flags: ['--read-only'], error: 'cannot be used with --read-only' },
+    { flags: ['--transport', 'http'], error: 'stdio only' },
+    { flags: [], error: 'requires OAuth', apiToken: true },
+  ])(
+    'refuses environment impersonation with $flags (API token: $apiToken)',
+    ({ flags, error, apiToken }) => {
+      process.env['ZENDESK_IMPERSONATE'] = 'true';
+      if (apiToken) {
+        process.env['ZENDESK_EMAIL'] = 'admin@example.test';
+        process.env['ZENDESK_API_TOKEN'] = 'synthetic-token';
+      }
+      expect(() => loadConfig(['mycompany', ...flags])).toThrow(error);
+    },
+  );
+
+  it.each([
+    'export_account_config',
+    'export_data',
+    'record_goldens',
+    'list_api_tokens',
+    'export_audit_logs',
+    'create_sandbox_trigger',
+    'update_sandbox_trigger',
+    'delete_sandbox_trigger',
+    'set_sandbox_user_suspension',
+    'update_ticket_as_end_user',
+  ])('requires an export directory and stdio for --tool %s', (name) => {
+    expect(() => loadConfig(['mycompany', '--tool', name])).toThrow(
+      `${name} needs an export directory`,
+    );
+    expect(() => loadConfig(['mycompany', '--tool', name, '--transport', 'http'])).toThrow(
+      'stdio only',
+    );
+    expect(loadConfig(['mycompany', '--tool', name, '--export-dir', '/tmp/exports']).tools).toEqual(
+      [name],
+    );
+  });
 
   it('parses --read-only flag', () => {
     const config = loadConfig(['mycompany', '--read-only']);

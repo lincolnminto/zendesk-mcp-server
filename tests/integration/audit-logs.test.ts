@@ -24,14 +24,13 @@ it.each(['all', 'namespace', 'single'] as const)(
         idempotentHint: false,
         openWorldHint: true,
       });
-      const invalid = await connected.client.callTool({
-        name,
-        arguments:
-          mode === 'all'
-            ? { source_id: 1 }
-            : { operation: 'export_audit_logs', params: { source_id: 1 } },
-      });
-      expect(invalid.isError).toBe(true);
+      for (const params of [{ source_id: 1 }, { source_type: '' }]) {
+        const invalid = await connected.client.callTool({
+          name,
+          arguments: mode === 'all' ? params : { operation: 'export_audit_logs', params },
+        });
+        expect(invalid.isError).toBe(true);
+      }
       const result = await connected.client.callTool({
         name,
         arguments: mode === 'all' ? {} : { operation: 'export_audit_logs', params: {} },

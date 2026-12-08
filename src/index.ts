@@ -3,7 +3,7 @@ import { buildBasicAuthHeader } from './auth/api-token';
 import { runLoginCli } from './auth/login';
 import { createTokenStore } from './auth/token-store';
 import type { Config } from './config';
-import { loadConfig } from './config';
+import { loadServerConfig } from './config';
 import { startDevServer } from './dev/reload';
 import { runExportCli, runGoldensCli } from './export/cli';
 import { createMcpServer } from './server';
@@ -75,7 +75,7 @@ const main = async (): Promise<void> => {
     process.exitCode = await runLoginCli(process.argv.slice(3));
     return;
   }
-  const config = loadConfig();
+  const config = loadServerConfig();
   const logger = createLogger(config.logLevel);
 
   if (config.transport === 'stdio') {

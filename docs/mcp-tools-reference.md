@@ -98,6 +98,12 @@ out every `write` tool before the proxies are built.
 <details>
 <summary><strong>Admin</strong></summary>
 
+Every admin tool requires `--export-dir` (or `ZENDESK_EXPORT_DIR`) and stdio.
+Selecting `--namespace admin` or any admin tool with `--tool` without that
+configuration is refused at startup. Server `--impersonate` also requires the
+export directory; `login <subdomain> --impersonate` can run without it, but refuses
+a grant lacking `impersonate` and preserves the previous token.
+
 | Tool | Description | Mode |
 |------|-------------|------|
 | `export_account_config` | Export the account's admin configuration (business rules, forms, fields, statuses and which statuses each form offers, SLAs, schedules with their holidays, groups, roles, brands, webhooks, routing attributes with their values, custom objects with their fields, settings and more) as raw Zendesk JSON, one file per resource, into a new timestamped local folder, plus a `manifest.json`; macros include `usage_7d` and `usage_30d` on supported plans. A resource the account cannot read (403) or that is not available on it (404) is skipped, not fatal. Reads only from Zendesk, so `--read-only` keeps it; it writes local files (`readOnlyHint: false`) but never overwrites a previous export. Opt-in: registered only when the server has an export directory ([`--export-dir`](configuration.md#zendesk_export_dir), stdio only); needs an admin sign-in | read |

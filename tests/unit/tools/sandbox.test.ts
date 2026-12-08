@@ -144,6 +144,72 @@ describe('sandbox mutations', () => {
       ),
     );
 
+  it('preserves active: false when creating a trigger', async () => {
+    allowSandbox();
+    let writes = 0;
+    mswServer.use(
+      http.post(`${API}/triggers`, async ({ request }) => {
+        writes++;
+        expect(await request.json()).toEqual({ trigger: { ...createParams, active: false } });
+        return HttpResponse.json({ trigger: { id: 42, ...createParams, active: false } });
+      }),
+    );
+    const create = tool(context(), 'create_sandbox_trigger');
+    await create.handler(create.inputSchema.parse({ ...createParams, active: false }));
+    expect(writes).toBe(1);
+  });
+
+  it('refuses suspension when the signed-in user ID is null without a PUT', async () => {
+    allowSandbox();
+    let writes = 0;
+    mswServer.use(
+      http.get(`${API}/users/me`, () => HttpResponse.json({ user: { id: null } })),
+      http.put(`${API}/users/2`, () => {
+        writes++;
+        return HttpResponse.json({ user: { id: 2 } });
+      }),
+    );
+    await expect(
+      tool(context(), 'set_sandbox_user_suspension').handler({ user_id: 2, suspended: true }),
+    ).rejects.toThrow('signed-in user ID');
+    expect(writes).toBe(0);
+  });
+
+  it.each(['create_sandbox_trigger', 'update_sandbox_trigger'])(
+    'rejects unknown nested trigger fields in %s',
+    (name) => {
+      const schema = tool(context(), name).inputSchema;
+      for (const fields of [
+        { conditions: { all: [{ field: 'status', operator: 'is', values: ['open'] }] } },
+        { conditions: { all: [], extra: true } },
+        { actions: [{ field: 'priority', value: 'high', values: ['high'] }] },
+      ])
+        expect(schema.safeParse({ ...createParams, trigger_id: 42, ...fields }).success).toBe(
+          false,
+        );
+    },
+  );
+
+  it.each(['', '   ', '\n\t'])('rejects blank end-user comments %j even with solved', (comment) => {
+    const schema = tool(
+      { ...context(), impersonate: true },
+      'update_ticket_as_end_user',
+    ).inputSchema;
+    expect(schema.safeParse({ ticket_id: 42, end_user_id: 2, comment, solved: true }).success).toBe(
+      false,
+    );
+  });
+
+  it('trims end-user comments', () => {
+    const schema = tool(
+      { ...context(), impersonate: true },
+      'update_ticket_as_end_user',
+    ).inputSchema;
+    expect(
+      schema.parse({ ticket_id: 42, end_user_id: 2, comment: '  Calibration  ' }),
+    ).toMatchObject({ comment: 'Calibration' });
+  });
+
   it('updates only supplied trigger fields and replaces conditions/actions', async () => {
     allowSandbox();
     const fields = {
@@ -189,7 +255,13 @@ describe('sandbox mutations', () => {
     );
     const remove = tool(context(), 'delete_sandbox_trigger');
     expect(remove.annotations.destructiveHint).toBe(true);
-    await remove.handler({ trigger_id: 42 });
+    const response = await remove.handler({ trigger_id: 42 });
+    expect(JSON.parse(String(response.content[0]?.text))).toMatchInlineSnapshot(`
+      {
+        "deleted": true,
+        "id": 42,
+      }
+    `);
     expect(deletes).toBe(1);
   });
 
