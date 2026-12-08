@@ -1,3 +1,9 @@
+## [2.30.0](https://github.com/lincolnminto/zendesk-mcp-server/compare/v2.29.1...v2.30.0) (2026-12-08)
+
+### Features
+
+* **admin:** audit log export and sandbox-only calibration tools ([#13](https://github.com/lincolnminto/zendesk-mcp-server/issues/13)) ([da48880](https://github.com/lincolnminto/zendesk-mcp-server/commit/da48880293ec531b6ba5b622bd7203f399d1e9f0))
+
 ## [2.29.1](https://github.com/lincolnminto/zendesk-mcp-server/compare/v2.29.0...v2.29.1) (2026-11-21)
 
 ### Bug Fixes
