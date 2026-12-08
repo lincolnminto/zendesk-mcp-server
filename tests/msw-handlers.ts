@@ -634,6 +634,21 @@ export const manyContentTagsHandler = http.get(`${BASE}/guide/content_tags`, () 
 );
 
 export const handlers = [
+  http.get(`${BASE}/audit_logs`, () =>
+    HttpResponse.json({
+      audit_logs: [
+        {
+          id: 901,
+          created_at: '2026-01-15T00:00:00Z',
+          source_type: 'user_suspension',
+          source_id: null,
+          change_description: 'Synthetic suspension',
+        },
+      ],
+      meta: { has_more: false, after_cursor: null },
+      links: { next: null },
+    }),
+  ),
   // Views (issue #121). Registered before `/tickets/:id` so `/tickets/show_many`
   // hits its own handler instead of being captured as an `:id`.
   http.get(`${BASE}/tickets/show_many`, ({ request }) => {

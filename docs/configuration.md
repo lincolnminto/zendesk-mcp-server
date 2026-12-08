@@ -247,6 +247,31 @@ Requires an admin or an agent with Manage APIs permission. The [official OpenAPI
 contract](https://developer.zendesk.com/zendesk/oas.yaml) documents the fields and
 marks the endpoint deprecated, with removal scheduled for April 30, 2027.
 
+#### Audit log export (`export_audit_logs`)
+
+The admin tool `export_audit_logs` exports account change history to a new
+`<subdomain>-auditlogs-<timestamp>` folder containing `audit_logs.ndjson` and
+`manifest.json`. Requires an admin sign-in and Enterprise audit log access; like
+the other admin exports, it is available with `--export-dir` on stdio and kept
+with `--read-only`. It uses GET only in Zendesk and writes local files.
+
+Optional filters are `source_type`, `source_id` (requires `source_type`),
+`action` (`create`, `destroy`, `exported`, `login`, `update`), `actor_id`,
+`created_after` and `created_before` (ISO 8601 datetimes). An end requires a
+start and must be later; an omitted end defaults to now. Without a start it
+exports all history. Some source types, such as `user_suspension`, have
+`source_id: null`; filter those by type and dates instead.
+
+Ranges are split at UTC month boundaries, fetched in `sort_order` (`asc` by
+default, or `desc`) using cursor pages of 100. Server errors or timeout responses
+split a window into halves after client retries; at one day or less the error
+propagates. IDs are deduplicated across pages and windows. The manifest records
+normalized filters, windows, counts and chronological first/last creation times;
+on failure it records `complete: false` and the error before the tool rethrows.
+The tool returns only the folder and summary, never record fields. Use
+`export_data` for bulk operational data and `export_account_config` for the
+current configuration. See the [Audit Logs API](https://developer.zendesk.com/api-reference/ticketing/account-configuration/audit_logs/).
+
 ### `ZENDESK_EMAIL`
 **Required:** only to activate stdio API-token auth (paired with `ZENDESK_API_TOKEN`) · **Default:** none
 
