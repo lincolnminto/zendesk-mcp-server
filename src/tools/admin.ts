@@ -15,6 +15,7 @@ import { createAuditLogsTool } from '../export/audit-logs';
 import { createGoldensTool } from '../export/goldens-tool';
 import { createDataExportTool } from '../export/tool';
 import type { ToolContext, ToolDefinition } from './definitions';
+import { createSandboxTools } from './sandbox';
 
 /**
  * Opt-in: the admin namespace exists only when the operator configured an export
@@ -29,6 +30,7 @@ export const createAdminTools = (ctx: ToolContext): ToolDefinition[] =>
         createGoldensTool(ctx, ctx.exportDir),
         listApiTokens(ctx),
         createAuditLogsTool(ctx, ctx.exportDir),
+        ...createSandboxTools(ctx),
       ]
     : [];
 

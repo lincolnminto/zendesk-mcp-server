@@ -12,7 +12,7 @@ import { resolveTokenPath, writeFileAtomic } from './token-persistence';
 import { expiryFrom } from './token-store';
 
 const LOGIN_USAGE =
-  'Usage: zendesk-mcp-server login <subdomain> [--read-only] [--callback-port <port>] [--log-level <debug|info|warn|error>]';
+  'Usage: zendesk-mcp-server login <subdomain> [--read-only] [--impersonate] [--callback-port <port>] [--log-level <debug|info|warn|error>]';
 
 /**
  * Parse `login` arguments into the same `Config` the server builds, so the
@@ -36,6 +36,7 @@ export const parseLoginArgs = (args: string[]): Config => {
   return loadConfig([
     subdomain,
     ...(values['read-only'] ? ['--read-only'] : []),
+    ...(values.impersonate ? ['--impersonate'] : []),
     ...flag('callback-port'),
     ...flag('log-level'),
   ]);
@@ -48,6 +49,7 @@ const parseLoginOptions = (args: string[]) =>
     allowPositionals: true,
     options: {
       'read-only': { type: 'boolean' },
+      impersonate: { type: 'boolean' },
       'callback-port': { type: 'string' },
       'log-level': { type: 'string' },
     },
@@ -65,10 +67,11 @@ export interface LoginResult {
  * before a scope was added gets that scope.
  */
 export const login = async (
-  config: Pick<Config, 'subdomain' | 'oauthClientId' | 'callbackPort' | 'readOnly'>,
+  config: Pick<Config, 'subdomain' | 'oauthClientId' | 'callbackPort' | 'readOnly'> &
+    Partial<Pick<Config, 'impersonate'>>,
   logger: Logger = silentLogger,
 ): Promise<LoginResult> => {
-  const scope = requestedScope(config.readOnly);
+  const scope = requestedScope(config.readOnly, config.impersonate);
   const started = await startBrowserAuth(
     {
       subdomain: config.subdomain,
@@ -86,7 +89,10 @@ export const login = async (
   if (config.readOnly && !isReadOnlyScope(granted)) {
     throw new Error(`Zendesk granted a scope broader than read (${granted}); nothing was saved.`);
   }
-  const tokenPath = resolveTokenPath(config.subdomain, { readOnly: config.readOnly });
+  const tokenPath = resolveTokenPath(config.subdomain, {
+    readOnly: config.readOnly,
+    impersonate: config.impersonate ?? false,
+  });
   writeFileAtomic(tokenPath, {
     accessToken: result.access_token,
     refreshToken: result.refresh_token,
@@ -113,6 +119,11 @@ export const runLoginCli = async (
   const { tokenPath, scope } = await login(config, createLogger(config.logLevel));
   print(`Signed in to ${config.subdomain}. Token saved to ${tokenPath}`);
   print(`Granted scope: ${scope}`);
+  if (config.impersonate && !grantsScope(scope, 'impersonate')) {
+    print(
+      'Zendesk did not grant impersonate: end-user updates will be refused; sign in again with an admin OAuth grant.',
+    );
+  }
   if (!grantsScope(scope, SIDE_CONVERSATIONS_READ)) {
     print(
       `Zendesk did not grant ${SIDE_CONVERSATIONS_READ}: side conversation requests will be refused (HTTP 403).`,

@@ -30,6 +30,7 @@ const buildOAuthTokenSource = (config: Config, logger: Logger): StdioTokenSource
       oauthClientId: config.oauthClientId,
       callbackPort: config.callbackPort,
       readOnly: config.readOnly,
+      impersonate: config.impersonate,
     },
     logger,
   );

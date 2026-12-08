@@ -34,6 +34,7 @@ export const ConfigSchema = z.object({
   logLevel: LogLevel,
   mode: ToolMode,
   readOnly: z.boolean(),
+  impersonate: z.boolean().default(false),
   namespaces: z.array(Namespace).optional(),
   tools: z.array(z.string()).optional(),
   /**
@@ -154,6 +155,7 @@ interface CliResult {
   subdomain?: string | undefined;
   mode?: string;
   readOnly?: boolean;
+  impersonate?: boolean;
   namespaces?: string[];
   tools?: string[];
   topology?: boolean;
@@ -235,6 +237,7 @@ const CLI_OPTIONS = {
   'callback-port': { type: 'string' },
   'export-dir': { type: 'string' },
   'read-only': { type: 'boolean' },
+  impersonate: { type: 'boolean' },
   'no-topology': { type: 'boolean' },
   'no-promoted-articles': { type: 'boolean' },
   dev: { type: 'boolean' },
@@ -269,6 +272,7 @@ const FIELD_BY_FLAG = new Map<string, keyof CliResult>([
 // FIELD_BY_FLAG: `--no-topology` being present means `topology: false`.
 const STANDALONE_EFFECTS = new Map<string, Partial<CliResult>>([
   ['read-only', { readOnly: true }],
+  ['impersonate', { impersonate: true }],
   ['no-topology', { topology: false }],
   ['no-promoted-articles', { promotedArticles: false }],
   ['dev', { dev: true }],
@@ -394,6 +398,20 @@ const resolveExportDir = (cli: CliResult, transport: string): string | undefined
   return exportDir;
 };
 
+const resolveImpersonate = (cli: CliResult, transport: string, apiTokenAuth: boolean): boolean => {
+  const impersonate = cli.impersonate ?? requireNonEmptyEnv('ZENDESK_IMPERSONATE') === 'true';
+  if (impersonate && cli.readOnly) {
+    throw new Error('--impersonate cannot be used with --read-only.');
+  }
+  if (impersonate && transport === 'http') {
+    throw new Error('--impersonate is stdio only; it cannot be used with --transport http.');
+  }
+  if (impersonate && apiTokenAuth) {
+    throw new Error('--impersonate requires OAuth; unset ZENDESK_EMAIL and ZENDESK_API_TOKEN.');
+  }
+  return impersonate;
+};
+
 export const loadConfig = (argv: string[] = process.argv.slice(2)): Config => {
   const cli = parseCliArgs(argv);
 
@@ -432,6 +450,11 @@ export const loadConfig = (argv: string[] = process.argv.slice(2)): Config => {
     );
   }
 
+  const impersonate = resolveImpersonate(
+    cli,
+    transportSettings.transport,
+    Boolean(zendeskEmail && zendeskApiToken),
+  );
   const exportDir = resolveExportDir(cli, transportSettings.transport);
 
   return ConfigSchema.parse({
@@ -442,6 +465,7 @@ export const loadConfig = (argv: string[] = process.argv.slice(2)): Config => {
     logLevel: cli.logLevel ?? requireNonEmptyEnv('LOG_LEVEL') ?? 'info',
     mode,
     readOnly: cli.readOnly ?? false,
+    impersonate,
     namespaces: cli.namespaces,
     tools: cli.tools,
     topology: cli.topology ?? true,

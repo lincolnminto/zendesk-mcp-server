@@ -6,6 +6,7 @@ const ctx: ToolContext = {
   subdomain: 'testsubdomain',
   getToken: () => 'test-token',
   exportDir: '/exports',
+  impersonate: true,
 };
 const tools = createAllTools(ctx);
 

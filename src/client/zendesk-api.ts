@@ -59,6 +59,7 @@ export interface ZendeskRequestOptions {
   method?: HttpMethod;
   body?: unknown;
   params?: QueryParams;
+  headers?: Record<string, string>;
 }
 
 // token is either a per-user OAuth 2.1 PKCE access token or a "Basic ..."
@@ -105,6 +106,7 @@ const executeRequest = async <T>(
   const { method = 'GET', body } = options;
 
   const headers: Record<string, string> = {
+    ...options.headers,
     Authorization: buildAuthHeader(token),
     Accept: 'application/json',
   };
@@ -157,9 +159,15 @@ export const zendeskPut = <T>(
   token: string,
   path: string,
   body: unknown,
+  headers?: Record<string, string>,
 ): Promise<T> => {
   const url = buildUrl(getBaseUrl(subdomain), path);
-  return executeRequest<T>(url, token, { method: 'PUT', body });
+  return executeRequest<T>(url, token, { method: 'PUT', body, ...(headers ? { headers } : {}) });
+};
+
+export const zendeskDelete = <T>(subdomain: string, token: string, path: string): Promise<T> => {
+  const url = buildUrl(getBaseUrl(subdomain), path);
+  return executeRequest<T>(url, token, { method: 'DELETE' });
 };
 
 export const helpCenterGet = <T>(

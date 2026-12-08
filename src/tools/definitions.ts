@@ -50,4 +50,6 @@ export interface ToolContext {
    * only: config refuses it over HTTP.
    */
   exportDir?: string | undefined;
+  /** Operator opt-in to end-user writes using an admin OAuth impersonate grant. */
+  impersonate?: boolean | undefined;
 }

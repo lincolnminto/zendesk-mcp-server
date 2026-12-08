@@ -14,6 +14,7 @@ describe('loadConfig', () => {
     delete process.env['ZENDESK_OAUTH_CALLBACK_PORT'];
     delete process.env['HC_RESOURCE_SCHEME'];
     delete process.env['ZENDESK_EXPORT_DIR'];
+    delete process.env['ZENDESK_IMPERSONATE'];
   });
 
   it('parses subdomain from CLI positional arg', () => {
@@ -57,6 +58,33 @@ describe('loadConfig', () => {
     const config = loadConfig(['mycompany', '--tool', 'get_ticket']);
     expect(config.mode).toBe('all');
     expect(config.tools).toEqual(['get_ticket']);
+  });
+
+  it('opts into impersonation through a flag or the exact true environment value', () => {
+    expect(loadConfig(['mycompany']).impersonate).toBe(false);
+    expect(loadConfig(['mycompany', '--impersonate']).impersonate).toBe(true);
+    process.env['ZENDESK_IMPERSONATE'] = 'true';
+    expect(loadConfig(['mycompany']).impersonate).toBe(true);
+    process.env['ZENDESK_IMPERSONATE'] = 'false';
+    expect(loadConfig(['mycompany']).impersonate).toBe(false);
+  });
+
+  it.each([
+    { flags: ['--read-only'], error: '--impersonate cannot be used with --read-only.' },
+    {
+      flags: ['--transport', 'http'],
+      error: '--impersonate is stdio only; it cannot be used with --transport http.',
+    },
+  ])('refuses impersonation with $flags', ({ flags, error }) => {
+    expect(() => loadConfig(['mycompany', '--impersonate', ...flags])).toThrow(error);
+  });
+
+  it('refuses impersonation with API-token auth', () => {
+    process.env['ZENDESK_EMAIL'] = 'admin@example.test';
+    process.env['ZENDESK_API_TOKEN'] = 'synthetic-token';
+    expect(() => loadConfig(['mycompany', '--impersonate'])).toThrow(
+      '--impersonate requires OAuth; unset ZENDESK_EMAIL and ZENDESK_API_TOKEN.',
+    );
   });
 
   it('parses --read-only flag', () => {

@@ -24,6 +24,8 @@ Options:
   --tool <name>           Filter by tool name (repeatable, forces --mode all)
   --read-only             Only expose read operations (stdio OAuth: also sign
                           in with Zendesk's read scopes only)
+  --impersonate           Opt into end-user writes and the impersonate OAuth
+                          scope (stdio OAuth only; incompatible with --read-only)
   --no-topology           Disable the Help Center structural context
                           (instructions + zendesk-hc://topology resource)
   --no-promoted-articles  Disable the promoted-article PRE-LISTING (the
@@ -71,6 +73,7 @@ such as one persisted by an older version or a read-write file reached through
 | ---- | --------------- |
 | default (read-write) | `read write side_conversations:read side_conversations:write` |
 | `--read-only` | `read side_conversations:read` |
+| `--impersonate` | `read write side_conversations:read side_conversations:write impersonate` |
 
 Side conversations sit outside the global `read` and `write` scopes: the
 [Side Conversations API reference](https://developer.zendesk.com/api-reference/ticketing/side_conversation/side_conversation/)
@@ -212,6 +215,21 @@ Path to the persisted OAuth token file (`0600`). One explicit file serves one
 server: with mixed read-only and read-write servers, keep the default layout,
 which gives each its own file (see [Read-only all the way to Zendesk](#read-only-all-the-way-to-zendesk)).
 
+### `ZENDESK_IMPERSONATE`
+**Required:** no · **Default:** `false`
+
+Set to exactly `true` (or pass `--impersonate`) to request the OAuth
+`impersonate` scope and register `update_ticket_as_end_user` within the opt-in
+admin namespace. stdio OAuth only: startup refuses this setting with
+`--read-only`, `--transport http`, or API-token auth (both `ZENDESK_EMAIL` and
+`ZENDESK_API_TOKEN` set).
+
+The grant is saved as `<subdomain>.impersonate.json` alongside the regular
+`<subdomain>.json` and `<subdomain>.read.json` token files. The regular
+read-write token is preserved. `ZENDESK_TOKEN_FILE` still overrides the path;
+the impersonation token store refuses stored, refreshed or newly minted tokens
+whose granted scope lacks `impersonate` and requires a new sign-in.
+
 ### `ZENDESK_EXPORT_DIR`
 **Required:** no · **Default:** none (the account export is off)
 
@@ -246,6 +264,33 @@ never used). It filters out full and truncated token values and writes no files.
 Requires an admin or an agent with Manage APIs permission. The [official OpenAPI
 contract](https://developer.zendesk.com/zendesk/oas.yaml) documents the fields and
 marks the endpoint deprecated, with removal scheduled for April 30, 2027.
+
+#### Sandbox calibration tools
+
+With `--export-dir`, the admin namespace also exposes sandbox-only writes
+(filtered out by `--read-only`). Before any write, each tool checks
+`GET /api/v2/account` for `account.sandbox === true` and a subdomain matching
+the server configuration. A failure, missing/mismatched fields or a production
+account refuses the operation without writing. Only a successful check is cached,
+per server tool context. This endpoint is undocumented; the check uses observed
+sandbox/production responses. `account/settings.active_features.sandbox` means
+the account *owns* a sandbox and does not establish that it *is* one.
+
+- `create_sandbox_trigger` creates a ticket trigger (active by default).
+- `update_sandbox_trigger` changes supplied fields; conditions/actions replace
+  their entire sets. Active rules can change tickets and send notifications.
+- `delete_sandbox_trigger` permanently deletes a trigger.
+- `set_sandbox_user_suspension` suspends or unsuspends a user, refusing changes
+  to the signed-in user.
+- `update_ticket_as_end_user`, additionally gated by `--impersonate`, posts a
+  public reply and/or solves a ticket through `PUT /api/v2/requests/{ticket_id}`.
+  It verifies the target's `end-user` role, then sends the server's admin OAuth
+  credential with `X-On-Behalf-Of: <end_user_id>`; changes are attributed to that
+  end user. Zendesk requires a verified end-user profile. See
+  [Making API requests on behalf of end users](https://developer.zendesk.com/documentation/ticketing/managing-tickets/making-api-requests-on-behalf-of-end-users/).
+
+These tools write Zendesk state, not local export files. Trigger operations use
+the [Triggers API](https://developer.zendesk.com/api-reference/ticketing/business-rules/triggers/).
 
 #### Audit log export (`export_audit_logs`)
 
@@ -384,17 +429,18 @@ granted, or to switch accounts, sign in again explicitly:
 ```bash
 zendesk-mcp-server login acme               # the read-write server's token
 zendesk-mcp-server login acme --read-only   # the read-only server's and export-data's token
+zendesk-mcp-server login acme --impersonate # a separate token for sandbox end-user writes
 ```
 
 `login` always runs the browser OAuth flow with the scope the server now
 requests for that mode (see [OAuth scopes](#oauth-scopes)) and replaces the
 stored token in the file that mode uses (`<subdomain>.json`, `<subdomain>.read.json`,
-or [`ZENDESK_TOKEN_FILE`](#zendesk_token_file)). It reads the same
+`<subdomain>.impersonate.json`, or [`ZENDESK_TOKEN_FILE`](#zendesk_token_file)). It reads the same
 [`ZENDESK_OAUTH_CLIENT_ID`](#zendesk_oauth_client_id) and callback port as the
 server, and also takes `--callback-port` and `--log-level`. It prints the token
 file path and the scope Zendesk granted, never the token, and warns when the
-grant lacks `side_conversations:read`. A read-only login refuses a grant that can
-write and saves nothing. Restart running servers on that subdomain to use the new
+grant lacks `side_conversations:read` (or `impersonate` when requested).
+A read-only login refuses a grant that can write and saves nothing. Restart running servers on that subdomain to use the new
 grant right away.
 
 ## Bulk data export (`export-data`)

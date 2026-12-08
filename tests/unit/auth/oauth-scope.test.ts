@@ -88,3 +88,9 @@ describe('isReadOnlyScope', () => {
     },
   );
 });
+
+it('requests impersonate only on explicit opt-in', () => {
+  expect(requestedScope(false, true)).toBe(
+    'read write side_conversations:read side_conversations:write impersonate',
+  );
+});

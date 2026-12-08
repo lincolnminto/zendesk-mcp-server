@@ -73,6 +73,12 @@ describe('groupByNamespace', () => {
     expect(ticketCount).toBe(20); // 18 ticket tools + 1 search + 1 ticket relations
     expect(hcCount).toBe(29);
     expect(userCount).toBe(5);
-    expect(adminCount).toBe(5);
+    expect(adminCount).toBe(9);
   });
+});
+
+it('includes the additional admin tool only with impersonate enabled', () => {
+  expect(groupByNamespace(createAllTools({ ...ctx, impersonate: true })).get('admin')).toHaveLength(
+    10,
+  );
 });

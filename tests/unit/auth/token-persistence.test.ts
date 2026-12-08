@@ -93,6 +93,17 @@ describe('token-persistence', () => {
     );
   });
 
+  it('isolates impersonation tokens and still honors an explicit token file', async () => {
+    setPlatform('linux');
+    process.env['XDG_CONFIG_HOME'] = '/home/u/.config';
+    const { resolveTokenPath } = await importFresh();
+    expect(resolveTokenPath('acme', { impersonate: true })).toBe(
+      '/home/u/.config/lincolnminto/zendesk-mcp-server/acme.impersonate.json',
+    );
+    process.env['ZENDESK_TOKEN_FILE'] = '/custom/token.json';
+    expect(resolveTokenPath('acme', { impersonate: true })).toBe('/custom/token.json');
+  });
+
   it('lets ZENDESK_TOKEN_FILE win in read-only mode too', async () => {
     process.env['ZENDESK_TOKEN_FILE'] = '/custom/token.json';
     const { resolveTokenPath } = await importFresh();

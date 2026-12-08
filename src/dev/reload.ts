@@ -77,6 +77,7 @@ export const createReloadableServer = (
     getToken,
     localFileAccess: config.transport === 'stdio',
     exportDir: config.exportDir,
+    impersonate: config.impersonate,
   };
   const params = { config, getToken, onUnauthorized, logger };
 
